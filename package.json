@@ -1,20 +1,23 @@
 {
   "name": "ai-team-studio",
-  "version": "1.1.0",
-  "description": "Edit your ai-team MCP tools and watch how Claude uses tools and agents.",
+  "version": "1.2.0",
+  "description": "Watch how Claude Code works, edit your ai-team MCP tools, and set up subagents.",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "make-icon": "electron scripts/make-icon.js"
+    "make-icon": "electron scripts/make-icon.js",
+    "dist": "electron-builder --win portable",
+    "release": "node scripts/release.js"
   },
   "keywords": [],
-  "author": "",
+  "author": "AI Team Studio",
   "license": "ISC",
   "type": "commonjs",
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/space-grotesk": "^5.3.1",
-    "electron": "^33.4.11"
+    "electron": "^33.4.11",
+    "electron-builder": "^26.18.0"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2"
@@ -22,5 +25,49 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/jjtjtyt6644/ai-team-studio.git"
+  },
+  "productName": "AI Team Studio",
+  "build": {
+    "appId": "com.aiteamstudio.app",
+    "productName": "AI Team Studio",
+    "copyright": "AI Team Studio",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "CHANGELOG.md",
+      "package.json",
+      "!**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "server",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "executableName": "AI Team Studio"
+    },
+    "portable": {
+      "artifactName": "AI-Team-Studio-Setup-${version}.exe",
+      "unpackDirName": "AITeamStudioSetup",
+      "requestExecutionLevel": "user"
+    },
+    "publish": null
   }
 }

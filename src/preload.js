@@ -20,5 +20,9 @@ contextBridge.exposeInMainWorld('studio', {
   checkUpdate: () => ipcRenderer.invoke('update:check'),
   installUpdate: () => ipcRenderer.invoke('update:install'),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
+  setupStatus: () => ipcRenderer.invoke('setup:status'),
+  installServer: (opts) => ipcRenderer.invoke('setup:installServer', opts),
+  onSetupProgress: (cb) => ipcRenderer.on('setup:progress', (_e, p) => cb(p)),
+  onUpdateProgress: (cb) => ipcRenderer.on('update:progress', (_e, p) => cb(p)),
   onSessionUpdate: (cb) => ipcRenderer.on('session:update', (_e, snap) => cb(snap)),
 });

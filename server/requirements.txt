@@ -1,0 +1,4 @@
+# mcp 2.x renamed FastMCP -> MCPServer; this server uses the v1 FastMCP API.
+mcp[cli]>=1.2,<2
+openai
+python-dotenv

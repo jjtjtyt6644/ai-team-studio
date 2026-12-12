@@ -23,6 +23,7 @@
       <div class="brand-text"><b>AI Team Studio</b><span id="brandSub">Watching Claude work</span></div>
     </div>
     <nav class="tabs" id="tabs">
+      <button data-view="start" id="tab-start">Get started<span class="upd-dot" id="startDot"></span></button>
       <button data-view="activity" class="active" id="tab-activity">Activity</button>
       <button data-view="tools" id="tab-tools">Tools</button>
       <button data-view="keys" id="tab-keys">Providers &amp; keys</button>
@@ -91,6 +92,9 @@
         <div id="providerList" class="providers"></div>
       </div>
     </section>
+
+    <!-- Get started -->
+    <section class="view" id="view-start"><div class="page start-page" id="startPage"></div></section>
 
     <!-- Call log -->
     <section class="view" id="view-calls">

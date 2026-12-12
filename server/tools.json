@@ -1,0 +1,90 @@
+{
+  "providers": {
+    "gemini": {
+      "label": "Gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai/",
+      "env_var": "GEMINI_API_KEY"
+    },
+    "muse": {
+      "label": "Meta Muse",
+      "base_url": "https://api.meta.ai/v1",
+      "env_var": "META_API_KEY"
+    },
+    "groq": {
+      "label": "Groq",
+      "base_url": "https://api.groq.com/openai/v1",
+      "env_var": "GROQ_API_KEY"
+    },
+    "openrouter": {
+      "label": "OpenRouter",
+      "base_url": "https://openrouter.ai/api/v1",
+      "env_var": "OPENROUTER_API_KEY",
+      "extra_headers": { "X-Title": "ai-team-mcp" }
+    }
+  },
+  "tools": [
+    {
+      "name": "research_with_gemini",
+      "enabled": true,
+      "kind": "chat",
+      "provider": "gemini",
+      "model": "gemini-4-hydrogen",
+      "fallback_model": "gemini-3.8-flash",
+      "image_fallback_model": "",
+      "system_prompt": "You are a thorough research and codebase analyst.",
+      "expose_system_prompt": true,
+      "accepts_files": true,
+      "accepts_code_context": false,
+      "description": "Delegate heavy reading, research and image analysis to Gemini (1M-token context).\n\nUse when a task means reading many or large local files (modules, logs,\ndocs, specs), broad codebase research, or looking at images (screenshots,\nUI mockups, diagrams, charts, photos of errors). Pass absolute paths in\n`file_paths` (text) and `image_paths` (png/jpg/webp/gif/bmp/heic, or\nhttp(s) URLs). Image files put in `file_paths` are detected automatically.\nFiles are read locally, so their contents never enter the caller's context.\nMissing/binary files are skipped with a note.\n\nTo save context tokens, phrase `query` to ask for a concise, structured\nresult, e.g. \"Answer in <= 15 bullets with file:line references\".\n\nIf `model` is unavailable, rate limited or overloaded, retries once with\n`fallback_model`. Requires GEMINI_API_KEY."
+    },
+    {
+      "name": "consult_muse",
+      "enabled": true,
+      "kind": "chat",
+      "provider": "muse",
+      "model": "muse-spark-1.3",
+      "fallback_model": "",
+      "image_fallback_model": "",
+      "system_prompt": "You are a senior software architect giving a candid second opinion. Be specific, structured and concise.",
+      "expose_system_prompt": false,
+      "accepts_files": false,
+      "accepts_code_context": true,
+      "description": "Get a second opinion from Meta's Muse Spark model.\n\nUse for architecture critiques, debugging hypotheses (\"what could cause X?\"),\nsecond-opinion code reviews, and UI/design review from screenshots. Put the\nrelevant code or diff in `code_context` and screenshots/diagrams in\n`image_paths` (local paths or URLs). Send only what matters.\n\nOther models: `muse-ember-1.1`, `muse-wonder-1.0` (faster). Ask for concise\noutput, e.g. \"List the top 5 risks, one line each, most severe first\".\nRequires META_API_KEY."
+    },
+    {
+      "name": "fast_task_groq",
+      "enabled": true,
+      "kind": "chat",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "fallback_model": "",
+      "image_fallback_model": "qwen/qwen3.8-27b",
+      "system_prompt": "You are a fast, precise assistant. Answer concisely.",
+      "expose_system_prompt": false,
+      "accepts_files": false,
+      "accepts_code_context": false,
+      "description": "Run a quick, low-latency task on Groq (sub-second responses).\n\nGood for log parsing, regex generation, boilerplate drafting, format\nconversion, quick summaries and fast image questions (reading a screenshot,\nextracting text from an image). Include input text directly in `query`;\nimages via `image_paths`.\n\nDefault `qwen/qwen3.8-27b` handles text and images. `openai/gpt-oss-120b` is\na stronger text-only option (with images it falls back to the default).\nAsk for just the output (e.g. \"Return only the regex\"). Requires GROQ_API_KEY."
+    },
+    {
+      "name": "ask_openrouter_free",
+      "enabled": true,
+      "kind": "chat",
+      "provider": "openrouter",
+      "model": "openrouter/free",
+      "fallback_model": "",
+      "image_fallback_model": "nvidia/nemotron-3.5-super-vl:free",
+      "system_prompt": "",
+      "expose_system_prompt": false,
+      "accepts_files": false,
+      "accepts_code_context": false,
+      "description": "Ask a free model via OpenRouter.\n\nUse for brainstorming, alternative viewpoints, or as a fallback when another\nprovider is rate limited or down. `openrouter/free` auto-routes to a free\nmodel (vision-capable when images are attached). Any OpenRouter model id\nworks, e.g. `nvidia/nemotron-3.5-super-vl:free`, `meta/muse-ember-1.1:free`,\n`google/gemma-4-31b-it:free`, `nvidia/nemotron-3-ultra-550b-a55b:free`.\n\nAsk for a concise, structured answer. Requires OPENROUTER_API_KEY."
+    },
+    {
+      "name": "parallel_research",
+      "enabled": true,
+      "kind": "parallel",
+      "members": ["research_with_gemini", "consult_muse", "ask_openrouter_free"],
+      "description": "Ask Gemini, Muse and OpenRouter the same question at once and compare.\n\nUse when you want independent perspectives on a design decision, bug\nhypothesis, research question or image. `file_paths` (text) go to Gemini\nonly; `image_paths` go to all three. Providers with no API key are skipped\nwith a note; one failing provider never breaks the others.\n\nReturns a side-by-side Markdown comparison. Ask for a short, structured\nanswer in `query` to keep the combined result small."
+    }
+  ]
+}

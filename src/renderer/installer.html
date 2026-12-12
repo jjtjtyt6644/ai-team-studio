@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data:" />
+  <title>AI Team Studio Setup</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="installer.css" />
+</head>
+<body class="inst">
+  <header class="inst-bar">
+    <span class="inst-bar-title" id="barTitle">AI Team Studio Setup</span>
+    <button class="win-btn" id="minBtn" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>
+    <button class="win-btn close" id="closeBtn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>
+  </header>
+  <main class="inst-main">
+    <aside class="inst-side">
+      <svg class="inst-logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect class="logo-tile" x="2" y="2" width="60" height="60" rx="16" />
+        <g class="logo-orbit">
+          <circle class="logo-ring" cx="32" cy="32" r="17" />
+          <line x1="32" y1="32" x2="32" y2="15" /><line x1="32" y1="32" x2="46.7" y2="40.5" /><line x1="32" y1="32" x2="17.3" y2="40.5" />
+          <circle class="logo-sat" cx="32" cy="15" r="5" /><circle class="logo-sat" cx="46.7" cy="40.5" r="5" /><circle class="logo-sat" cx="17.3" cy="40.5" r="5" />
+        </g>
+        <circle class="logo-hub" cx="32" cy="32" r="7.5" />
+      </svg>
+      <b class="inst-name">AI Team Studio</b>
+      <span class="inst-ver" id="sideVer"></span>
+      <ol class="inst-track" id="track"></ol>
+    </aside>
+    <section class="inst-body" id="body"></section>
+  </main>
+  <script src="installer.js"></script>
+</body>
+</html>

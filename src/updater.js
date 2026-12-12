@@ -26,7 +26,10 @@ async function check(current) {
     if (res.status === 404) return { ok: true, current, latest: null, newer: false, note: 'No releases published yet.' };
     if (!res.ok) return { ok: false, error: `GitHub answered ${res.status}. The repository may be private or rate limited.` };
     const rel = await res.json();
-    return { ok: true, current, latest: rel.tag_name, newer: cmp(rel.tag_name, current) > 0, notes: rel.body ?? '', url: rel.html_url, published: rel.published_at };
+    const exe = (rel.assets ?? []).find((a) => /^AI-Team-Studio-Setup-[\d.]+\.exe$/.test(a.name));
+    const sum = exe && rel.assets.find((a) => a.name === `${exe.name}.sha256`);
+    return { ok: true, current, latest: rel.tag_name, newer: cmp(rel.tag_name, current) > 0, notes: rel.body ?? '', url: rel.html_url, published: rel.published_at,
+      asset: exe && sum ? { name: exe.name, size: exe.size, url: exe.browser_download_url, sumUrl: sum.browser_download_url } : null };
   } catch (err) {
     return { ok: false, error: `Couldn't reach GitHub: ${err.message}` };
   }
@@ -62,4 +65,39 @@ async function install(appDir, current) {
   }
 }
 
-module.exports = { check, install, cmp, REPO };
+/** Packaged app: download the new installer, check its SHA-256, and return its path.
+ *  The caller starts it with --update and quits; the installer swaps the files and reopens the app. */
+async function downloadInstaller(current, onProgress) {
+  const info = await check(current);
+  if (!info.ok) return { ok: false, message: info.error };
+  if (!info.newer) return { ok: false, message: 'You already have the latest version.' };
+  const a = info.asset;
+  if (!a) return { ok: false, openPage: true, url: info.url, message: 'This release has no installer attached. Opening the release page instead.' };
+  const okHost = (u) => /^https:\/\/github\.com\//.test(u);
+  if (!okHost(a.url) || !okHost(a.sumUrl)) return { ok: false, message: 'Unexpected download address. Not updating.' };
+  try {
+    const sumRes = await fetch(a.sumUrl, { signal: AbortSignal.timeout(20_000) });
+    const expected = (await sumRes.text()).trim().split(/\s+/)[0].toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(expected)) return { ok: false, message: 'The release checksum is unreadable. Not updating.' };
+    const res = await fetch(a.url, { signal: AbortSignal.timeout(15 * 60_000) });
+    if (!res.ok || !res.body) return { ok: false, message: `Download failed (${res.status}).` };
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ai-team-studio-update-')); // fresh, unguessable folder
+    const file = path.join(dir, a.name);
+    const out = fs.createWriteStream(file);
+    const hash = crypto.createHash('sha256');
+    let got = 0, last = 0;
+    for await (const chunk of res.body) {
+      hash.update(chunk); got += chunk.length;
+      if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
+      if (Date.now() - last > 120) { last = Date.now(); onProgress?.(got / (a.size || got)); }
+    }
+    await new Promise((r, j) => out.end((e) => (e ? j(e) : r())));
+    onProgress?.(1);
+    if (hash.digest('hex') !== expected) { fs.rmSync(file, { force: true }); return { ok: false, message: 'The download didn’t match its checksum, so it was deleted. Try again later.' }; }
+    return { ok: true, file, latest: info.latest };
+  } catch (err) {
+    return { ok: false, message: `Update failed: ${err.message}` };
+  }
+}
+
+module.exports = { check, install, downloadInstaller, cmp, REPO };

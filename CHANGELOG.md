@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0 · 13 Dec 2026
+
+### Added
+- **Windows installer.** One `.exe` with its own install, update and uninstall screens in the app's style. It installs for your user only, with no admin rights, adds Start menu and desktop shortcuts, and appears in Apps & features.
+- **Get started.** A checklist that checks your PC and walks new users through setup, with links, copyable commands and a one-click install of the ai-team server.
+- **ai-team server bundled.** No separate download. Installing it also teaches Claude when to ask the other models, for example for design reviews and second opinions.
+- **Updates for the installed app.** It downloads the new installer, checks its SHA-256 checksum, and swaps the files in place.
+
+### Changed
+- **Timeline has room.** It zooms (buttons or Ctrl + scroll), scrolls sideways, shows a time axis, and keeps agent names visible.
+- **Subagent diagram.** Arrows now connect You, Main Claude and each helper, with an animated loop: ask, hand out jobs, work, report back, answer.
+- **No more flashing.** Screens that refresh in the background no longer replay their entrance animations.
+- **Big sessions stay smooth.** The newest 250 steps load first, off-screen rows skip rendering, and live updates are batched.
+
 ## 1.1.0 · 13 Dec 2026
 
 ### Added

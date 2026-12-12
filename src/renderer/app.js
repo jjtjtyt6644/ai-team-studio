@@ -28,6 +28,9 @@ function s(tag, attrs = {}, ...kids) {
 
 // ---- icons (stroke paths, 24px grid) ------------------------------------------
 const ICON = {
+  refresh: 'M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
   terminal: 'M4 17l6-5-6-5M12 19h8',
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
   edit: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
@@ -124,6 +127,13 @@ function md(text) {
   return div;
 }
 
+/** Entrance animations play when `key` changes; same-key re-renders stay calm. */
+function enter(el, key) {
+  el.classList.toggle('calm', el.dataset.enterKey === String(key));
+  el.dataset.enterKey = String(key);
+  return el;
+}
+
 let toastTimer;
 function toast(msg, isErr = false) {
   const t = $('#toast');
@@ -152,7 +162,7 @@ const S = {
   server: null, config: null, saved: '', keys: {}, selTool: 0, testResult: null, testing: false, liveSchema: null,
   sessions: [], listAnimated: false, openGroups: new Set(), session: null, file: null, selAgent: 'main', expanded: new Set(), fullResult: new Set(),
   seen: new Set(), seenBars: new Set(), figs: {}, seenCalls: new Set(), callsLoaded: false,
-  filters: { user: true, text: true, thinking: true, tool: true }, view: 'activity',
+  filters: { user: true, text: true, thinking: true, tool: true }, view: 'activity', tlLimit: {}, dirty: false,
 };
 
 // ---- logo copies & tabs -----------------------------------------------------------
@@ -175,8 +185,10 @@ $('#tabs').addEventListener('click', (e) => {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${S.view}`));
   moveInk();
   if (S.view === 'calls') renderCalls();
+  if (S.view === 'activity' && S.dirty) { S.dirty = false; renderSession(true); }
 });
-addEventListener('resize', () => { moveInk(); if (S.session) renderSession(true); });
+let resizeT;
+addEventListener('resize', () => { moveInk(); clearTimeout(resizeT); resizeT = setTimeout(() => $('#sessionMain .lanes')?._draw?.(), 120); });
 document.fonts.ready.then(moveInk);
 
 // =============================================================================
@@ -250,6 +262,7 @@ async function openSession(file) {
   S.file = file;
   S.selAgent = 'main';
   S.expanded.clear(); S.fullResult.clear(); S.seen.clear(); S.seenBars.clear(); S.figs = {};
+  S.laneZoom = null; S.laneLeft = null; S.laneAtEnd = true; S.tlLimit = {};
   S.session = await studio.openSession(file);
   // Older events appear instantly; only the latest few animate in.
   for (const a of S.session.agents) a.events.forEach((e, i) => { if (i < a.events.length - 12) S.seen.add(`${a.id}:${i}`); });
@@ -257,10 +270,16 @@ async function openSession(file) {
   renderSession(false);
 }
 
+let renderTimer = null, lastRender = 0;
+function scheduleRender() {
+  if (renderTimer) return;
+  const wait = Math.max(0, 1000 - (performance.now() - lastRender));
+  renderTimer = setTimeout(() => { renderTimer = null; lastRender = performance.now(); if (S.view === 'activity') renderSession(true); else S.dirty = true; }, wait);
+}
 studio.onSessionUpdate((snap) => {
   if (snap.file !== S.file) return;
   S.session = snap;
-  renderSession(true);
+  scheduleRender();
   const item = S.sessions.find((x) => x.file === snap.file);
   if (item) item.mtime = Date.now();
 });
@@ -299,18 +318,21 @@ function renderSession(isUpdate) {
   const root = $('#sessionMain');
   if (!snap) return;
   const prevTl = $('.timeline', root);
-  const prev = prevTl ? { top: prevTl.scrollTop, atBottom: prevTl.scrollHeight - prevTl.scrollTop - prevTl.clientHeight < 80 } : null;
+  const prev = prevTl ? { top: prevTl.scrollTop, height: prevTl.scrollHeight, atBottom: prevTl.scrollHeight - prevTl.scrollTop - prevTl.clientHeight < 80 } : null;
 
   const t = totals();
   const live = t.running > 0 || Date.now() - t.last < 120_000;
   document.body.classList.toggle('live', live);
   $('#brandSub').textContent = t.running ? 'Claude is working…' : live ? 'Session is live' : 'Watching Claude work';
 
-  root.replaceChildren(h('div', { class: 'hero' }, renderFigures(snap, t, live), renderLanes()), h('div', { class: 's-body' }, renderTree(), renderTimeline(live)));
+  const lanes = renderLanes();
+  enter(root, `${S.file}|${S.selAgent}`).replaceChildren(h('div', { class: 'hero' }, renderFigures(snap, t, live), lanes), h('div', { class: 's-body' }, renderTree(), renderTimeline(live)));
+  lanes._draw?.();
 
   const tl = $('.timeline', root);
   tl.style.scrollBehavior = 'auto';
-  if (isUpdate && prev) tl.scrollTop = prev.atBottom ? tl.scrollHeight : prev.top;
+  if (S.keepTop && prev) { tl.scrollTop = tl.scrollHeight - prev.height + prev.top; S.keepTop = false; }
+  else if (isUpdate && prev) tl.scrollTop = prev.atBottom ? tl.scrollHeight : prev.top;
   else tl.scrollTop = tl.scrollHeight;
   tl.style.scrollBehavior = '';
   tl.addEventListener('scroll', () => {
@@ -345,14 +367,19 @@ function renderFigures(snap, t, live) {
 function renderLanes() {
   const rows = orderedAgents();
   const wrap = h('div', { class: 'lanes' });
+  const zoomBtn = (label, title, fn) => h('button', { class: 'zbtn', title, onclick: fn }, label);
+  const zoom = (f) => { S.laneZoom = Math.max(1, Math.min(60, (S.laneZoom ?? S.laneAutoZoom ?? 1) * f)); S.laneAnchor = 'keep'; wrap._draw(); };
   wrap.append(h('div', { class: 'lanes-head' }, h('h3', {}, 'How the work unfolded'),
-    h('div', { class: 'legend' }, ...['ai', 'agent', 'mcp', 'think', 'tool'].map((c) =>
-      h('span', {}, h('i', { style: `background:var(--s-${c === 'ai' ? 'ai' : c === 'think' ? 'think' : c === 'tool' ? 'tool' : c})` }), CAT_LABEL[c])))));
+    h('div', { class: 'legend' }, ...['ai', 'agent', 'mcp', 'think', 'tool'].map((c) => h('span', {}, h('i', { style: `background:var(--s-${c})` }), CAT_LABEL[c]))),
+    h('div', { class: 'zoom' }, zoomBtn(icon('minus'), 'Zoom out', () => zoom(1 / 1.6)), zoomBtn('Fit', 'Show the whole session', () => { S.laneZoom = 1; wrap._draw(); }), zoomBtn(icon('plus'), 'Zoom in (or Ctrl + scroll)', () => zoom(1.6)))));
   const times = [];
-  for (const { a } of rows) for (const e of a.events) { if (e.ts) times.push(+new Date(e.ts)); if (e.endTs) times.push(+new Date(e.endTs)); }
-  if (!times.length) return wrap;
-  const anyRunning = rows.some(({ a }) => a.stats.running);
-  if (anyRunning) times.push(Date.now());
+  let nBars = 0;
+  for (const { a } of rows) for (const e of a.events) {
+    if (e.ts) times.push(+new Date(e.ts)); if (e.endTs) times.push(+new Date(e.endTs));
+    if (e.ts && (e.kind === 'tool' || e.kind === 'thinking')) nBars++;
+  }
+  if (!times.length) { wrap.append(h('p', { class: 'hint' }, 'No tool calls yet.')); return wrap; }
+  if (rows.some(({ a }) => a.stats.running)) times.push(Date.now());
   times.sort((x, y) => x - y);
   const t0 = times[0], t1 = times[times.length - 1];
   const GAP = 60_000, KEEP = 10_000;
@@ -367,31 +394,58 @@ function renderLanes() {
     return v;
   };
   const vspan = Math.max(1, virt(t1));
+  const labels = h('div', { class: 'lane-labels' });
   const scroll = h('div', { class: 'lane-scroll' });
-  wrap.append(scroll);
+  wrap.append(h('div', { class: 'lane-body' }, labels, scroll));
+  scroll.addEventListener('scroll', () => { S.laneLeft = scroll.scrollLeft; S.laneAtEnd = scroll.scrollWidth - scroll.scrollLeft - scroll.clientWidth < 24; });
+  scroll.addEventListener('wheel', (ev) => {
+    if (ev.ctrlKey) { ev.preventDefault(); S.laneMouse = ev.clientX - scroll.getBoundingClientRect().left; zoom(ev.deltaY < 0 ? 1.25 : 0.8); }
+    else if (!ev.shiftKey && Math.abs(ev.deltaY) > Math.abs(ev.deltaX) && scroll.scrollWidth > scroll.clientWidth) { ev.preventDefault(); scroll.scrollLeft += ev.deltaY; }
+  }, { passive: false });
+  // Drag to pan when zoomed in.
+  scroll.addEventListener('pointerdown', (ev) => {
+    if (scroll.scrollWidth <= scroll.clientWidth || ev.button !== 0) return;
+    const x0 = ev.clientX, l0 = scroll.scrollLeft;
+    let moved = false;
+    const move = (m) => { if (Math.abs(m.clientX - x0) > 3) moved = true; scroll.scrollLeft = l0 - (m.clientX - x0); };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); if (moved) addEventListener('click', (c) => c.stopPropagation(), { capture: true, once: true }); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  });
 
-  const draw = () => {
-    const width = Math.max(320, scroll.clientWidth || 700);
-    // Rows grow to fill the space beside the figures panel, between 28 and 52px.
-    const room = (scroll.clientHeight || 0) - 24;
-    const rowH = Math.max(28, Math.min(52, Math.floor(room / rows.length) || 28));
-    const labelW = Math.min(200, width * 0.3), H = rows.length * rowH + 22;
-    const x = (t) => labelW + (virt(t) / vspan) * (width - labelW - 6);
-    const svg = s('svg', { viewBox: `0 0 ${width} ${H}`, height: H });
+  wrap._draw = () => {
+    const fitW = Math.max(240, scroll.clientWidth || 600);
+    // Auto zoom: give each bar about 9px, so a long session scrolls instead of squashing.
+    S.laneAutoZoom = Math.max(1, Math.min(60, (nBars * 9) / fitW));
+    const z = S.laneZoom ?? S.laneAutoZoom;
+    const oldW = +scroll.dataset.w || 0, oldLeft = scroll.scrollLeft;
+    const width = Math.round(fitW * z);
+    const rowH = Math.max(40, Math.min(64, Math.floor(((wrap.clientHeight || 300) - 90) / rows.length)));
+    const H = rows.length * rowH + 26;
+    const x = (t) => 6 + (virt(t) / vspan) * (width - 14);
+    const svg = s('svg', { viewBox: `0 0 ${width} ${H}`, width, height: H });
+    labels.replaceChildren(...rows.map(({ a, depth }) => h('div', {
+      class: 'lane-name' + (a.id === S.selAgent ? ' sel' : ''), style: `height:${rowH}px;padding-left:${10 + depth * 14}px`, title: agentName(a), onclick: () => selectAgent(a.id),
+    }, depth ? h('span', { class: 'lane-indent' }, '↳') : null, h('span', { class: 'lane-n' }, agentName(a)), h('small', {}, `${a.stats.tools} calls`))));
+    rows.forEach(({ a }, i) => svg.append(s('rect', { class: 'lane-bg' + (a.id === S.selAgent ? ' sel' : ''), x: 0, y: i * rowH + 2, width, height: rowH - 4, rx: 10, onclick: () => selectAgent(a.id) })));
+    // Time axis: a tick roughly every 150px.
+    let lastX = -1e9;
+    for (const t of times) {
+      const tx = x(t);
+      if (tx - lastX < 150 || tx > width - 140) continue;
+      lastX = tx;
+      svg.append(s('line', { class: 'lane-tick', x1: tx, x2: tx, y1: 0, y2: H - 22 }));
+      svg.append(s('text', { class: 'lane-axis', x: tx + 4, y: H - 6 }, fmtTime(t)));
+    }
+    svg.append(s('text', { class: 'lane-axis', x: width - 6, y: H - 6, 'text-anchor': 'end' }, fmtTime(t1)));
     for (const g of gaps) {
       const gx = (x(g.a) + x(g.b)) / 2;
-      const line = s('line', { class: 'lane-gap', x1: gx, x2: gx, y1: 0, y2: H - 18 });
-      line.append(s('title', {}, `Idle for ${fmtDur(g.b - g.a)}`));
-      svg.append(line);
+      const grp = s('g', { class: 'lane-gap' });
+      grp.append(s('line', { x1: gx, x2: gx, y1: 0, y2: H - 22 }), s('title', {}, `Idle for ${fmtDur(g.b - g.a)} (squeezed so the busy parts get the room)`));
+      svg.append(grp);
     }
-    rows.forEach(({ a, depth }, i) => {
+    rows.forEach(({ a }, i) => {
       const y = i * rowH;
-      const sel = a.id === S.selAgent;
       const pick = () => selectAgent(a.id);
-      svg.append(s('rect', { class: 'lane-bg' + (sel ? ' sel' : ''), x: 0, y: y + 1, width, height: rowH - 2, rx: 8, onclick: pick }));
-      const label = `${depth ? '↳ ' : ''}${agentName(a)}`;
-      const maxChars = Math.floor((labelW - 14 - depth * 12) / 7.2);
-      svg.append(s('text', { class: 'lane-label' + (sel ? ' sel' : ''), x: 10 + depth * 12, y: y + 18, onclick: pick }, label.length > maxChars ? label.slice(0, maxChars - 1) + '…' : label));
       a.events.forEach((e, n) => {
         if (!e.ts || (e.kind !== 'tool' && e.kind !== 'thinking')) return;
         const key = `${a.id}:${n}`;
@@ -399,25 +453,32 @@ function renderLanes() {
         S.seenBars.add(key);
         const start = +new Date(e.ts);
         if (e.kind === 'thinking') {
-          svg.append(s('rect', { class: 'bar' + (fresh ? ' new' : ''), x: x(start) - 1, y: y + 9, width: 3, height: rowH - 18, rx: 1.5, style: 'fill:var(--s-think)' }));
+          svg.append(s('rect', { class: 'bar' + (fresh ? ' new' : ''), x: x(start) - 1.5, y: y + rowH * 0.3, width: 3, height: rowH * 0.4, rx: 1.5, style: 'fill:var(--s-think)' }));
           return;
         }
         const end = e.endTs ? +new Date(e.endTs) : e.status === 'running' ? Date.now() : start;
         const c = cat(e);
         const r = s('rect', {
-          class: 'bar' + (fresh ? ' new' : '') + (e.status === 'running' ? ' running' : ''),
-          x: x(start), y: y + 6, width: Math.max(4, x(end) - x(start)), height: rowH - 12, rx: 4,
+          class: 'bar' + (fresh ? ' new' : '') + (e.status === 'running' ? ' running' : '') + (e.status === 'error' ? ' err' : ''),
+          x: x(start), y: y + 9, width: Math.max(5, x(end) - x(start)), height: rowH - 18, rx: 4,
           style: `fill:var(--s-${c});cursor:pointer;animation-delay:${fresh ? Math.min(n, 30) * 12 : 0}ms`, onclick: pick,
         });
-        r.append(s('title', {}, `${e.category === 'mcp' ? `${e.server} · ${e.tool}` : e.name}\n${e.summary}\n${fmtDur(end - start)}${e.status === 'error' ? ' · failed' : ''}`));
+        r.append(s('title', {}, `${e.category === 'mcp' ? `${e.server} · ${e.tool}` : e.name}\n${e.summary}\n${fmtTime(e.ts)} · ${fmtDur(end - start)}${e.status === 'error' ? ' · failed' : ''}`));
         svg.append(r);
       });
     });
-    svg.append(s('text', { class: 'lane-axis', x: labelW, y: H - 4 }, fmtTime(t0)));
-    svg.append(s('text', { class: 'lane-axis', x: width - 6, y: H - 4, 'text-anchor': 'end' }, `${fmtTime(t1)}${gaps.length ? ' · idle gaps collapsed' : ''}`));
     scroll.replaceChildren(svg);
+    scroll.dataset.w = width;
+    // Keep the view steady: follow the latest work, or hold the spot the user scrolled to.
+    if (S.laneAnchor === 'keep' && oldW) {
+      const m = S.laneMouse ?? scroll.clientWidth / 2;
+      scroll.scrollLeft = ((oldLeft + m) / oldW) * width - m;
+    } else if (S.laneLeft == null || S.laneAtEnd) scroll.scrollLeft = width;
+    else scroll.scrollLeft = S.laneLeft;
+    S.laneAnchor = null; S.laneMouse = null;
+    S.laneLeft = scroll.scrollLeft; S.laneAtEnd = scroll.scrollWidth - scroll.scrollLeft - scroll.clientWidth < 24;
+    wrap.classList.toggle('scrollable', width > fitW + 2);
   };
-  requestAnimationFrame(draw);
   return wrap;
 }
 
@@ -468,8 +529,13 @@ function renderTimeline(live) {
     else if (turn >= 0) { if (ev.kind === 'tool') turnStats[turn].tools++; turnStats[turn].end = ev.endTs ?? ev.ts ?? turnStats[turn].end; }
   });
 
+  const limit = S.tlLimit[a.id] ?? 250;
+  const from = Math.max(0, a.events.length - limit);
+  if (from > 0) tl.append(h('button', { class: 'chip earlier', onclick: () => { S.tlLimit[a.id] = limit + 500; S.keepTop = true; renderSession(true); } },
+    `Show earlier steps (${from.toLocaleString()} hidden to keep things fast)`));
   let firstUser = true, turnNo = -1, anim = 0;
   a.events.forEach((ev, idx) => {
+    if (idx < from) { if (ev.kind === 'user' && ev.text) { turnNo++; firstUser = false; } return; }
     const key = `${a.id}:${idx}`;
     const fresh = !S.seen.has(key);
     S.seen.add(key);
@@ -558,7 +624,7 @@ function toolCard(agent, ev) {
 $('#sessionSearch').addEventListener('input', () => { S.listAnimated = false; renderSessionList(); });
 $('#refreshSessions').addEventListener('click', loadSessions);
 setInterval(() => { if (S.view === 'activity') loadSessions(); }, 15_000);
-setInterval(() => { if (S.view === 'activity' && S.session?.agents.some((a) => a.stats.running)) renderSession(true); }, 2000);
+setInterval(() => { if (S.view === 'activity' && !document.hidden && S.session?.agents.some((a) => a.stats.running)) scheduleRender(); }, 3000);
 
 // =============================================================================
 // Tools + providers (shared config)
@@ -718,7 +784,7 @@ function renderToolEditor() {
       for (const p of tools()) if (p.kind === 'parallel') p.members = (p.members ?? []).filter((m) => m !== t.name);
       S.selTool = Math.max(0, S.selTool - 1); markDirty(); renderTools();
     } }, 'Delete tool')));
-  ed.replaceChildren(...body);
+  enter(ed, S.selTool).replaceChildren(...body);
 }
 
 $('#addTool').addEventListener('click', () => {
@@ -762,7 +828,7 @@ function renderToolTest() {
 
   const r = S.testResult?.tool === t.name ? S.testResult : null;
   const live = S.liveSchema?.find((x) => x.name === t.name);
-  pane.replaceChildren(...[
+  enter(pane, `${S.selTool}|${S.testing}|${!!S.testResult}`).replaceChildren(...[
     h('div', { class: 'pane-head' }, h('h2', {}, 'Try it')),
     h('p', { class: 'hint' }, 'Starts your real server and calls the tool exactly the way Claude does.'),
     !saved ? h('div', { class: 'warnbox' }, 'Save this new tool before trying it.')
@@ -787,7 +853,7 @@ function renderToolTest() {
 // ---- providers & keys ---------------------------------------------------------
 function renderProviders() {
   const list = $('#providerList');
-  list.replaceChildren(...Object.entries(S.config.providers).map(([id, p], i) => {
+  enter(list, Object.keys(S.config.providers).join()).replaceChildren(...Object.entries(S.config.providers).map(([id, p], i) => {
     const usedBy = tools().filter((t) => t.provider === id).map((t) => t.name);
     const key = S.keys[p.env_var];
     const keyInput = h('input', { type: 'password', id: `key-${id}`, placeholder: key?.set ? 'Paste a new key to replace it' : 'Paste the API key', autocomplete: 'off' });
@@ -831,6 +897,10 @@ $('#addProvider').addEventListener('click', () => {
 // =============================================================================
 async function renderCalls() {
   const calls = await studio.recentCalls();
+  const sig = `${calls.length}|${calls[0]?.ts ?? ''}|${Math.floor(Date.now() / 60_000)}`; // minute: keeps "5m ago" fresh
+  if (sig === S.callsSig) return; // nothing new: leave the screen alone
+  S.callsSig = sig;
+  enter($('#view-calls .page'), 'calls');
   const by = {};
   for (const c of calls) {
     const b = (by[c.provider] ??= { n: 0, err: 0, ms: 0 });
@@ -901,7 +971,7 @@ function renderGuide() {
   const nav = h('div', { class: 'step-nav' },
     G.step ? h('button', { class: 'ghost', onclick: () => goStep(G.step - 1) }, 'Back') : h('span'),
     G.step < STEPS.length - 1 ? h('button', { class: 'primary', onclick: () => { G.done.add(G.step); goStep(G.step + 1); } }, 'Next: ', STEPS[G.step + 1].title) : null);
-  body.replaceChildren(h('div', { class: 'step-inner', key: G.step }, h('div', { class: 'eyebrow' }, `Step ${G.step + 1} of ${STEPS.length}`), h('h1', {}, st.title), ...[st.render()].flat(), nav));
+  enter(body, G.step).replaceChildren(h('div', { class: 'step-inner' }, h('div', { class: 'eyebrow' }, `Step ${G.step + 1} of ${STEPS.length}`), h('h1', {}, st.title), ...[st.render()].flat(), nav));
   body.scrollTop = 0;
 }
 function goStep(i) { G.step = i; renderGuide(); if (i === 5) loadAgents(); }
@@ -909,17 +979,97 @@ function goStep(i) { G.step = i; renderGuide(); if (i === 5) loadAgents(); }
 function stepWhat() {
   return [
     h('p', { class: 'lead' }, 'A subagent is a helper Claude can hand a job to. It works in its own fresh context, with its own tools, model and instructions, and sends back one report. Your main conversation stays short and focused.'),
-    h('div', { class: 'diagram' },
-      h('div', { class: 'd-main' }, h('b', {}, 'Main Claude'), h('span', {}, 'talks to you, plans, delegates')),
-      h('div', { class: 'd-links' }, ...[0, 1, 2].map((i) => h('span', { style: `--d:${i}` }))),
-      h('div', { class: 'd-subs' }, ...[['code-reviewer', 'reads the diff, reports bugs'], ['researcher', 'reads 40 files via Gemini'], ['test-runner', 'runs tests, explains failures']]
-        .map(([n, d], i) => h('div', { class: 'd-sub', style: `--d:${i}` }, h('b', {}, n), h('span', {}, d))))),
+    flowDiagram(),
     h('div', { class: 'facts' },
       fact('Own context', 'It starts fresh, so pages of file reading never fill your main chat.'),
       fact('Own tools', 'You decide exactly what it may touch. A reviewer can read but not edit.'),
       fact('Own model', 'Run quick jobs on Haiku and hard ones on Opus.'),
       fact('Runs in parallel', 'Claude can start several at once and combine their reports.')),
   ];
+}
+/** Animated delegation loop: you ask, Claude hands out jobs, helpers work, reports come back, you get one answer. */
+function flowDiagram() {
+  const SUBS = [['code-reviewer', 'reads the diff, reports bugs'], ['researcher', 'reads 40 files via Gemini'], ['test-runner', 'runs tests, explains failures']];
+  const PHASES = [
+    ['ask', 'You ask for something'],
+    ['delegate', 'Claude hands each helper one job'],
+    ['work', 'Each works in its own fresh context'],
+    ['report', 'Each sends back one short report'],
+    ['answer', 'Claude combines them and answers you'],
+  ];
+  const NS = 'http://www.w3.org/2000/svg';
+  const you = h('div', { class: 'd-you' }, h('b', {}, 'You'), h('span', {}, '“Review and test my change”'));
+  const main = h('div', { class: 'd-main' }, h('b', {}, 'Main Claude'), h('span', {}, 'talks to you, plans, delegates'), h('em', { class: 'd-note' }, ''));
+  const subs = SUBS.map(([n, d]) => h('div', { class: 'd-sub' }, h('div', { class: 'd-sub-top' }, h('b', {}, n), h('i', { class: 'd-state' })), h('span', {}, d)));
+  const svg = s('svg', { class: 'd-wires', 'aria-hidden': 'true' });
+  const steps = h('ol', { class: 'd-steps' }, ...PHASES.map(([, t]) => h('li', {}, h('span', {}), t)));
+  const box = h('div', { class: 'diagram', role: 'img', 'aria-label': 'You ask Main Claude. It hands one job to each of three subagents, each sends back one report, and Claude answers you.' },
+    h('div', { class: 'd-key' }, h('span', {}, h('i', { class: 'k-job' }), 'hands out a job'), h('span', {}, h('i', { class: 'k-rep' }), 'sends back a report')),
+    h('div', { class: 'd-you-col' }, you), h('div', { class: 'd-main-col' }, main), h('div', { class: 'd-subs' }, ...subs), svg);
+  const wrap = h('div', { class: 'diagram-wrap' }, box, steps);
+
+  const wires = { ask: [], delegate: [], report: [], answer: [] };
+  const layout = () => {
+    const B = box.getBoundingClientRect();
+    if (!B.width) return;
+    const r = (el) => { const q = el.getBoundingClientRect(); return { l: q.left - B.left, r: q.right - B.left, t: q.top - B.top, b: q.bottom - B.top, cx: (q.left + q.right) / 2 - B.left, cy: (q.top + q.bottom) / 2 - B.top }; };
+    const M = r(main), Y = r(you);
+    svg.setAttribute('viewBox', `0 0 ${B.width} ${B.height}`);
+    svg.replaceChildren();
+    const defs = document.createElementNS(NS, 'defs');
+    for (const [id, cls] of [['arJob', 'ah-job'], ['arRep', 'ah-rep']]) {
+      const m = s('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto-start-reverse' });
+      m.append(s('path', { d: 'M0 0L10 5L0 10z', class: cls }));
+      defs.append(m);
+    }
+    svg.append(defs);
+    for (const k in wires) wires[k] = [];
+    const wire = (kind, d, cls, marker) => {
+      const p = s('path', { d, class: 'wire ' + cls, 'marker-end': `url(#${marker})` });
+      const dot = s('circle', { r: 6, class: 'packet ' + cls });
+      const mo = s('animateMotion', { dur: '1s', begin: 'indefinite', fill: 'freeze', path: d, calcMode: 'spline', keyTimes: '0;1', keySplines: '.4 0 .2 1' });
+      dot.append(mo);
+      svg.append(p, dot);
+      wires[kind].push({ p, dot, mo });
+    };
+    // You <-> Main (vertical, two lanes)
+    wire('ask', `M${Y.r + 2} ${Y.cy - 8} L${M.l - 4} ${M.cy - 8}`, 'job', 'arJob');
+    wire('answer', `M${M.l - 2} ${M.cy + 8} L${Y.r + 6} ${Y.cy + 8}`, 'rep', 'arRep');
+    // Main <-> each helper: the job goes out on top, the report comes back underneath, arrowhead on Main.
+    subs.forEach((el, i) => {
+      const S2 = r(el);
+      const y1 = M.cy + (i - 1) * Math.min(30, (M.b - M.t) / 3.2), x1 = M.r, x2 = S2.l, y2 = S2.cy, mx = (x1 + x2) / 2;
+      wire('delegate', `M${x1 + 2} ${y1 - 5} C${mx} ${y1 - 5} ${mx} ${y2 - 7} ${x2 - 4} ${y2 - 7}`, 'job', 'arJob');
+      wire('report', `M${x2 - 2} ${y2 + 7} C${mx} ${y2 + 7} ${mx} ${y1 + 5} ${x1 + 6} ${y1 + 5}`, 'rep', 'arRep');
+    });
+  };
+  const ro = new ResizeObserver(layout);
+  ro.observe(box);
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const note = $('.d-note', main);
+  const set = (phase, i) => {
+    box.dataset.phase = phase;
+    [...steps.children].forEach((li, n) => li.classList.toggle('on', n === i));
+    note.textContent = { ask: 'reading your request…', delegate: 'splitting it into 3 jobs', work: 'waiting, context stays clean', report: 'collecting 3 reports', answer: 'one combined answer' }[phase];
+    subs.forEach((el) => { $('.d-state', el).textContent = { delegate: 'job received', work: 'working…', report: 'report sent', answer: 'done' }[phase] ?? ''; });
+    for (const k in wires) for (const w of wires[k]) w.p.classList.toggle('hot', k === phase);
+    (wires[phase] ?? []).forEach((w, n) => setTimeout(() => { w.dot.classList.add('go'); try { w.mo.beginElement(); } catch {} }, n * 120));
+    for (const k in wires) if (k !== phase) for (const w of wires[k]) w.dot.classList.remove('go');
+  };
+  if (still) { box.dataset.phase = 'still'; requestAnimationFrame(() => { layout(); for (const k in wires) for (const w of wires[k]) w.p.classList.add('hot'); }); return wrap; }
+  (async () => {
+    await new Promise((r) => requestAnimationFrame(r));
+    layout();
+    const DUR = [1400, 1600, 1800, 1600, 1800];
+    for (let i = 0; wrap.isConnected || i === 0; i = (i + 1) % PHASES.length) {
+      if (!wrap.isConnected) { await new Promise((r) => setTimeout(r, 300)); if (!wrap.isConnected) break; }
+      set(PHASES[i][0], i);
+      await new Promise((r) => setTimeout(r, DUR[i]));
+    }
+    ro.disconnect();
+  })();
+  return wrap;
 }
 const fact = (t, d) => h('div', { class: 'fact' }, h('b', {}, t), h('span', {}, d));
 
@@ -1056,6 +1206,12 @@ async function installUpdate() {
   toast(res.message, !res.ok);
   if (S.view === 'about') renderAbout();
 }
+studio.onUpdateProgress((p) => {
+  const pct = Math.round(p * 100);
+  $('#updateNow').textContent = `Downloading ${pct}%`;
+  $('#updateBar').style.setProperty('--dl', `${pct}%`);
+  $('#updateBar').classList.add('downloading');
+});
 $('#updateNow').addEventListener('click', installUpdate);
 $('#updateNotes').addEventListener('click', () => $('#tab-about').click());
 $('#updateDismiss').addEventListener('click', () => { U.dismissed = true; document.body.classList.remove('has-update'); });
@@ -1070,7 +1226,7 @@ async function renderAbout() {
     : i.newer ? h('span', {}, h('b', {}, i.latest), ' is ready to install.')
     : h('span', {}, i.latest ? 'You have the latest version.' : i.note ?? 'Up to date.');
   const repoUrl = a.repo ? `https://github.com/${a.repo}` : null;
-  $('#aboutPage').replaceChildren(
+  enter($('#aboutPage'), 'about').replaceChildren(
     h('div', { class: 'about-hero' }, logo,
       h('div', {}, h('h1', {}, 'AI Team Studio'), h('p', {}, 'Edit your ai-team MCP tools and watch how Claude uses tools and subagents.'),
         h('div', { class: 'about-meta' }, h('span', { class: 'ver' }, `Version ${a.version}`), h('span', {}, `Electron ${a.electron}`)))),
@@ -1097,11 +1253,123 @@ $('#tabs').addEventListener('click', (e) => {
 checkUpdates();
 setInterval(checkUpdates, 6 * 3_600_000);
 
+// =============================================================================
+// Get started: first-run checklist
+// =============================================================================
+const ST = { status: null, installing: false, progress: {}, teach: true, error: null };
+const goView = (v) => $(`#tab-${v}`).click();
+const copyBtn = (text) => h('button', { class: 'ghost small', onclick: async () => { await navigator.clipboard.writeText(text); toast('Copied'); } }, 'Copy');
+const cmdLine = (text) => h('div', { class: 'cmd' }, h('code', {}, text), copyBtn(text));
+const INSTALL_STEPS = [['files', 'Copy the server files'], ['python', 'Make a Python environment'], ['packages', 'Install its packages'], ['register', 'Register it with Claude Code'], ['teach', 'Teach Claude when to use it']];
+
+async function loadStart() {
+  ST.status = await studio.setupStatus();
+  const st = ST.status;
+  const needed = !st.claude.ok || !st.server.ok || !st.keys.ok;
+  $('#startDot').classList.toggle('on', needed);
+  if (S.view === 'start') renderStart();
+  return needed;
+}
+
+function startItems() {
+  const st = ST.status;
+  return [
+    { id: 'claude', ok: st.claude.ok, title: 'Install Claude Code', why: 'This app watches Claude Code and gives it extra AI tools, so Claude Code comes first.',
+      done: 'Claude Code is installed on this PC.',
+      todo: () => [h('p', {}, 'Install it with the official guide, then sign in once by running ', h('code', {}, 'claude'), ' in a terminal.'),
+        h('div', { class: 'row-actions' }, h('button', { class: 'primary', onclick: () => studio.openUrl('https://docs.anthropic.com/en/docs/claude-code/setup') }, 'Open the install guide', icon('arrow')))] },
+    { id: 'sessions', ok: st.sessions.ok, title: 'Run your first Claude session', why: 'The Activity screen shows what Claude did in each session.',
+      done: `${st.sessions.count.toLocaleString()} sessions found.`, doneAction: ['See them in Activity', () => goView('activity')],
+      todo: () => [h('p', {}, 'Open a terminal in any project folder and start Claude Code:'), cmdLine('claude'), h('p', { class: 'hint' }, 'Ask it anything. The session appears in Activity within seconds.')] },
+    { id: 'python', ok: st.python.ok, title: 'Install Python 3.10 or newer', why: 'The ai-team server, which gives Claude extra models, is a small Python program.',
+      done: `Python ${st.python.version} is ready.`,
+      todo: () => [h('p', {}, st.python.version ? `Python ${st.python.version} is too old. ` : 'Python was not found. ', 'Download it, and in the installer tick ', h('b', {}, 'Add python.exe to PATH'), '. Then click Check again.'),
+        h('div', { class: 'row-actions' }, h('button', { class: 'primary', onclick: () => studio.openUrl('https://www.python.org/downloads/') }, 'Download Python', icon('arrow')))] },
+    { id: 'server', ok: st.server.ok && !ST.installing, title: 'Install the ai-team server', why: 'It gives Claude five extra AI tools (Gemini, Muse, Groq, OpenRouter) for research and second opinions.',
+      done: `Installed in ${st.server.dir} and registered with Claude Code.`, doneAction: ['Open Tools', () => goView('tools')],
+      todo: renderServerInstall },
+    { id: 'keys', ok: st.keys.ok, title: 'Add at least one API key', why: 'Each tool needs its provider’s key. Most have a free tier. Keys stay on this PC.',
+      done: `${st.keys.set} of ${st.keys.total} keys added.`, doneAction: ['Manage keys', () => goView('keys')],
+      todo: () => [h('p', {}, 'Get a free key from any of these, then paste it on the Providers & keys screen:'),
+        h('div', { class: 'key-links' }, ...[['Gemini', 'https://aistudio.google.com/apikey'], ['Groq', 'https://console.groq.com/keys'], ['OpenRouter', 'https://openrouter.ai/keys']]
+          .map(([n, u]) => h('button', { class: 'ghost', onclick: () => studio.openUrl(u) }, n, icon('arrow')))),
+        h('div', { class: 'row-actions' }, h('button', { class: 'primary', disabled: !st.server.ok, onclick: () => goView('keys') }, 'Add keys'), !st.server.ok ? h('span', { class: 'hint' }, 'Install the server first.') : null)] },
+    { id: 'agents', ok: st.agents.ok, title: 'Create your first subagent', optional: true, why: 'A helper with its own instructions and tools. The guide writes the file for you.',
+      done: `${st.agents.count} subagent${st.agents.count === 1 ? '' : 's'} set up.`, doneAction: ['Open the guide', () => goView('guide')],
+      todo: () => [h('div', { class: 'row-actions' }, h('button', { class: 'primary', onclick: () => goView('guide') }, 'Start the subagent guide'))] },
+  ];
+}
+
+function renderServerInstall() {
+  const st = ST.status;
+  if (!ST.installing && !Object.keys(ST.progress).length) {
+    return [
+      h('p', {}, 'One click copies the server to ', h('code', {}, '%USERPROFILE%\\ai-team-mcp'), ', installs what it needs and registers it with Claude Code. Your existing tools and keys are never overwritten.'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ST.teach ? '' : null, onchange: (e) => { ST.teach = e.target.checked; } }),
+        h('span', {}, 'Also teach Claude when to use these tools ', h('span', { class: 'hint' }, '(adds a short guide to %USERPROFILE%\\.claude\\CLAUDE.md)'))),
+      h('div', { class: 'row-actions' }, h('button', { class: 'primary', disabled: !st.python.ok, onclick: runServerInstall }, 'Install the ai-team server'),
+        !st.python.ok ? h('span', { class: 'hint' }, 'Install Python first.') : null),
+    ];
+  }
+  return [h('ol', { class: 'install-steps' }, ...INSTALL_STEPS.map(([id, label]) => {
+    const p = ST.progress[id] ?? { state: 'wait' };
+    return h('li', { class: p.state }, h('span', { class: 'is-icon' }, p.state === 'ok' ? icon('check') : p.state === 'bad' ? icon('x') : null),
+      h('div', {}, h('b', {}, label), p.detail ? h('small', {}, p.detail) : null));
+  })), ST.error ? h('div', { class: 'row-actions' }, h('button', { class: 'primary', onclick: runServerInstall }, 'Try again')) : null];
+}
+
+async function runServerInstall() {
+  ST.installing = true; ST.progress = {}; ST.error = null;
+  renderStart();
+  const res = await studio.installServer({ teachClaude: ST.teach });
+  ST.installing = false;
+  if (!res.ok) { ST.error = res.error; toast(res.error, true); renderStart(); return; }
+  toast('ai-team server installed. Start a new Claude session to use it.');
+  ST.progress = {};
+  await loadConfig().catch(() => {});
+  await loadStart();
+}
+studio.onSetupProgress((p) => { ST.progress[p.id] = p; if (S.view === 'start') renderStart(); });
+
+function renderStart() {
+  const page = $('#startPage');
+  if (!ST.status) { page.replaceChildren(h('div', { class: 'skeleton', style: 'height:160px;border-radius:20px' })); return; }
+  const items = startItems();
+  const req = items.filter((i) => !i.optional);
+  const done = req.filter((i) => i.ok).length;
+  const firstTodo = items.find((i) => !i.ok);
+  const pct = done / req.length;
+  const C = 2 * Math.PI * 34;
+  const ring = s('svg', { viewBox: '0 0 80 80', class: 'ring' },
+    s('circle', { cx: 40, cy: 40, r: 34, class: 'ring-bg' }),
+    s('circle', { cx: 40, cy: 40, r: 34, class: 'ring-fg', style: `stroke-dasharray:${C};stroke-dashoffset:${C * (1 - pct)}` }));
+  enter(page, 'start').replaceChildren(
+    h('div', { class: 'start-hero' },
+      h('div', { class: 'ring-wrap' }, ring, h('b', {}, `${done}/${req.length}`)),
+      h('div', {}, h('h1', {}, done === req.length ? 'You’re all set' : 'Get set up'),
+        h('p', {}, done === req.length ? 'Everything works. Start a new Claude Code session and watch it in Activity.' : `${req.length - done} thing${req.length - done === 1 ? '' : 's'} left. Each step checks itself, so you can follow along.`)),
+      h('button', { class: 'ghost', onclick: () => { ST.status = null; renderStart(); loadStart(); } }, icon('refresh'), 'Check again')),
+    h('ol', { class: 'checklist' }, ...items.map((it, i) => {
+      const open = it === firstTodo || (it.id === 'server' && (ST.installing || ST.error));
+      return h('li', { class: 'ck' + (it.ok ? ' ok' : '') + (open ? ' open' : ''), style: `--i:${i}` },
+        h('div', { class: 'ck-mark' }, it.ok ? icon('check') : h('span', {}, i + 1)),
+        h('div', { class: 'ck-body' },
+          h('div', { class: 'ck-head' }, h('h3', {}, it.title), it.optional ? h('span', { class: 'tag' }, 'Optional') : null),
+          h('p', { class: 'ck-why' }, it.ok ? it.done : it.why),
+          it.ok && it.doneAction ? h('button', { class: 'link small', onclick: it.doneAction[1] }, it.doneAction[0], icon('arrow')) : null,
+          !it.ok && open ? h('div', { class: 'ck-todo' }, ...[it.todo()].flat()) : null,
+          !it.ok && !open ? h('button', { class: 'link small', onclick: (e) => { e.currentTarget.closest('.ck').classList.add('open'); e.currentTarget.replaceWith(h('div', { class: 'ck-todo' }, ...[it.todo()].flat())); } }, 'Show how') : null));
+    })));
+}
+$('#tabs').addEventListener('click', (e) => { if (e.target.closest('button[data-view]')?.dataset.view === 'start') { renderStart(); loadStart(); } });
+
 // ---- boot --------------------------------------------------------------------
 loadConfig().catch((err) => toast(`Could not load tools.json: ${err.message}`, true));
 loadSessions();
 moveInk();
+// New users land on Get started until the essentials are in place.
+loadStart().then((needed) => { if (needed && !localStorage.getItem('startSeen')) { localStorage.setItem('startSeen', '1'); goView('start'); } });
 
 // Expose for the self-test snapshot mode in main.js.
-Object.assign(window, { S, openSession, selectAgent, renderSession, goStep, G, renderAbout });
+Object.assign(window, { ST, renderStart, loadStart, goView, S, openSession, selectAgent, renderSession, goStep, G, renderAbout });
 }
