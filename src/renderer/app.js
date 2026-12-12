@@ -162,7 +162,7 @@ const S = {
   server: null, config: null, saved: '', keys: {}, selTool: 0, testResult: null, testing: false, liveSchema: null,
   sessions: [], listAnimated: false, openGroups: new Set(), session: null, file: null, selAgent: 'main', expanded: new Set(), fullResult: new Set(),
   seen: new Set(), seenBars: new Set(), figs: {}, seenCalls: new Set(), callsLoaded: false,
-  filters: { user: true, text: true, thinking: true, tool: true }, view: 'activity', tlLimit: {}, dirty: false,
+  filters: { user: true, text: true, thinking: true, tool: true }, view: 'activity', tlLimit: {}, dirty: false, openMsgs: new Set(),
 };
 
 // ---- logo copies & tabs -----------------------------------------------------------
@@ -181,6 +181,7 @@ $('#tabs').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-view]');
   if (!b) return;
   S.view = b.dataset.view;
+  document.body.classList.toggle('on-agent', S.view === 'agent');
   document.querySelectorAll('#tabs button').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${S.view}`));
   moveInk();
@@ -261,7 +262,7 @@ function renderSessionList() {
 async function openSession(file) {
   S.file = file;
   S.selAgent = 'main';
-  S.expanded.clear(); S.fullResult.clear(); S.seen.clear(); S.seenBars.clear(); S.figs = {};
+  S.expanded.clear(); S.fullResult.clear(); S.seen.clear(); S.seenBars.clear(); S.figs = {}; S.openMsgs.clear(); S.tlSig = null;
   S.laneZoom = null; S.laneLeft = null; S.laneAtEnd = true; S.tlLimit = {};
   S.session = await studio.openSession(file);
   // Older events appear instantly; only the latest few animate in.
@@ -325,11 +326,17 @@ function renderSession(isUpdate) {
   document.body.classList.toggle('live', live);
   $('#brandSub').textContent = t.running ? 'Claude is working…' : live ? 'Session is live' : 'Watching Claude work';
 
+  const a = agentById(S.selAgent) ?? agentById('main');
+  const last = a?.events[a.events.length - 1];
+  const sig = `${S.file}|${a?.id}|${a?.events.length}|${last?.status}|${last?.endTs}|${JSON.stringify(S.filters)}|${S.tlLimit[a?.id]}`;
+  const keepTl = isUpdate && prevTl && sig === S.tlSig;
+  S.tlSig = sig;
   const lanes = renderLanes();
-  enter(root, `${S.file}|${S.selAgent}`).replaceChildren(h('div', { class: 'hero' }, renderFigures(snap, t, live), lanes), h('div', { class: 's-body' }, renderTree(), renderTimeline(live)));
+  enter(root, `${S.file}|${S.selAgent}`).replaceChildren(h('div', { class: 'hero' }, renderFigures(snap, t, live), lanes), h('div', { class: 's-body' }, renderTree(), keepTl ? prevTl : renderTimeline(live)));
   lanes._draw?.();
 
   const tl = $('.timeline', root);
+  if (keepTl) { tl.scrollTop = prev.atBottom ? tl.scrollHeight : prev.top; return; } // same DOM, same place
   tl.style.scrollBehavior = 'auto';
   if (S.keepTop && prev) { tl.scrollTop = tl.scrollHeight - prev.height + prev.top; S.keepTop = false; }
   else if (isUpdate && prev) tl.scrollTop = prev.atBottom ? tl.scrollHeight : prev.top;
@@ -353,6 +360,7 @@ function renderFigures(snap, t, live) {
   const folder = (item?.cwd || '').split(/[\\/]/).pop();
   return h('div', { class: 'figures' },
     h('h1', {}, live ? h('span', { class: 'live-dot', title: 'Live' }) : null, h('span', {}, snap.title || 'Untitled session')),
+    h('button', { class: 'ask-agent', title: 'Open the Agent with this session attached', onclick: () => window.askAgentAbout?.(S.file) }, icon('spark'), 'Ask the Agent'),
     h('div', { class: 'when' }, `${t.last ? `Last activity ${fmtAgo(t.last)}` : ''}${folder ? ` · ${folder}` : ''}`),
     h('div', { class: 'big' }, fig('tools', t.tools), h('span', {}, 'tool calls')),
     h('div', { class: 'minis' },
@@ -557,9 +565,9 @@ function renderTimeline(live) {
       }
       const who = a.id !== 'main' && firstUser ? 'Task from the parent agent' : 'You';
       firstUser = false;
-      return row(h('div', { class: 'msg' }, h('div', { class: 'who' }, who), md(ev.text)));
+      return row(longMsg(who, ev.text, key));
     }
-    if (ev.kind === 'text') return row(h('div', { class: 'msg' }, h('div', { class: 'who' }, 'Claude'), md(ev.text)));
+    if (ev.kind === 'text') return row(longMsg('Claude', ev.text, key));
     if (ev.kind === 'thinking') {
       return row(h('div', { class: 'think' }, h('span', { class: 'glyph' }, h('i')),
         ev.hidden ? h('span', {}, 'Reasoning step', h('span', { style: 'color:var(--faint)' }, ' · its content is encrypted in the transcript'))
@@ -571,6 +579,18 @@ function renderTimeline(live) {
   tl.append(h('button', { class: 'primary small jump', style: 'display:none', onclick: () => { tl.scrollTop = tl.scrollHeight; } },
     live ? 'Jump to latest' : 'Jump to end'));
   return tl;
+}
+
+const LONG = 2500;
+/** A message row. Long ones show their start; the full text is parsed only when opened. */
+function longMsg(who, text, key) {
+  const long = text.length > LONG && !S.openMsgs.has(key);
+  const box = h('div', { class: 'msg' + (long ? ' clipped' : '') }, h('div', { class: 'who' }, who), md(long ? text.slice(0, LONG) : text));
+  if (text.length > LONG) box.append(h('button', { class: 'chip more-btn', onclick: () => {
+    if (S.openMsgs.has(key)) S.openMsgs.delete(key); else S.openMsgs.add(key);
+    box.replaceWith(longMsg(who, text, key));
+  } }, long ? `Show all (${Math.round(text.length / 1000)}k characters)` : 'Show less'));
+  return box;
 }
 
 function kvList(input) {
@@ -1240,7 +1260,8 @@ async function renderAbout() {
         h('p', { class: 'hint' }, 'The app checks GitHub when it starts and every six hours.')),
       h('div', { class: 'links' }, h('h3', {}, 'Links'),
         ...(repoUrl ? [['Source code on GitHub', repoUrl], ['All releases', `${repoUrl}/releases`], ['Report a problem', `${repoUrl}/issues/new`]] : [])
-          .map(([t, u]) => h('button', { class: 'link-row', onclick: () => studio.openUrl(u) }, h('span', {}, t), icon('arrow'))))),
+          .map(([t, u]) => h('button', { class: 'link-row', onclick: () => studio.openUrl(u) }, h('span', {}, t), icon('arrow')))),
+      window.agentDataCard?.()),
     h('div', { class: 'changelog' }, h('h2', {}, 'Changelog'), md(a.changelog.replace(/^# Changelog\s*/, ''))));
 }
 
@@ -1305,7 +1326,7 @@ function renderServerInstall() {
   if (!ST.installing && !Object.keys(ST.progress).length) {
     return [
       h('p', {}, 'One click copies the server to ', h('code', {}, '%USERPROFILE%\\ai-team-mcp'), ', installs what it needs and registers it with Claude Code. Your existing tools and keys are never overwritten.'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ST.teach ? '' : null, onchange: (e) => { ST.teach = e.target.checked; } }),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: ST.teach, onchange: (e) => { ST.teach = e.target.checked; } }),
         h('span', {}, 'Also teach Claude when to use these tools ', h('span', { class: 'hint' }, '(adds a short guide to %USERPROFILE%\\.claude\\CLAUDE.md)'))),
       h('div', { class: 'row-actions' }, h('button', { class: 'primary', disabled: !st.python.ok, onclick: runServerInstall }, 'Install the ai-team server'),
         !st.python.ok ? h('span', { class: 'hint' }, 'Install Python first.') : null),
@@ -1371,5 +1392,5 @@ moveInk();
 loadStart().then((needed) => { if (needed && !localStorage.getItem('startSeen')) { localStorage.setItem('startSeen', '1'); goView('start'); } });
 
 // Expose for the self-test snapshot mode in main.js.
-Object.assign(window, { ST, renderStart, loadStart, goView, S, openSession, selectAgent, renderSession, goStep, G, renderAbout });
+Object.assign(window, { h, s, md, icon, toast, enter, fmtAgo, fmtTime, ST, renderStart, loadStart, goView, S, openSession, selectAgent, renderSession, goStep, G, renderAbout });
 }

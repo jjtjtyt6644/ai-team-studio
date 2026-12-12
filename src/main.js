@@ -8,6 +8,8 @@ const agents = require('./agents');
 const updater = require('./updater');
 const setup = require('./setup');
 const installer = require('./installer');
+const agent = require('./agent');
+if (!app.isPackaged && process.env.STUDIO_USERDATA) app.setPath('userData', process.env.STUDIO_USERDATA);
 const { spawn } = require('child_process');
 const MODE = installer.mode();
 const fs = require('fs');
@@ -62,6 +64,30 @@ ipcMain.handle('setup:installServer', async (_e, opts) => {
   return res;
 });
 
+// ---- Chat agent ----------------------------------------------------------------
+const docPath = (name) => path.join(__dirname, '..', 'docs', name);
+ipcMain.handle('agent:docs', () => ({ terms: fs.readFileSync(docPath('TERMS.md'), 'utf8'), privacy: fs.readFileSync(docPath('PRIVACY.md'), 'utf8'), version: agent.CONSENT_VERSION }));
+ipcMain.handle('agent:consent', () => agent.consent());
+ipcMain.handle('agent:setConsent', (_e, yes) => agent.setConsent(!!yes));
+ipcMain.handle('agent:providers', () => agent.providers().list);
+ipcMain.handle('agent:models', async (_e, id) => { try { return { ok: true, models: await agent.models(id) }; } catch (err) { return { ok: false, error: err.message }; } });
+ipcMain.handle('agent:subagents', (_e, dirs) => agents.list(Array.isArray(dirs) ? dirs : []).map(({ name, description, scope, project, model }) => ({ name, description, scope, project, model })));
+ipcMain.handle('agent:chats', () => agent.listChats());
+ipcMain.handle('agent:chat', (_e, id) => agent.loadChat(id));
+ipcMain.handle('agent:new', (_e, opts) => agent.newChat(opts ?? {}));
+ipcMain.handle('agent:update', (_e, id, patch) => agent.updateChat(id, patch ?? {}));
+ipcMain.handle('agent:delete', (_e, id) => agent.deleteChat(id));
+ipcMain.handle('agent:deleteAll', () => agent.deleteAllChats());
+ipcMain.handle('agent:preview', (_e, files, size) => agent.preview(Array.isArray(files) ? files : [], size));
+ipcMain.handle('agent:stop', (_e, id) => agent.stop(id));
+ipcMain.handle('agent:send', async (e, id, text) => {
+  const sender = e.sender;
+  try {
+    await agent.send(id, String(text ?? '').slice(0, 20_000), (ev) => { if (!sender.isDestroyed()) sender.send('agent:event', { chatId: id, ...ev }); });
+    return { ok: true };
+  } catch (err) { return { ok: false, error: err.message }; }
+});
+
 // ---- Session activity --------------------------------------------------------
 ipcMain.handle('sessions:list', () => listSessions());
 
@@ -109,6 +135,32 @@ ipcMain.handle('open:url', (_e, url) => { if (/^https:\/\//.test(url)) shell.ope
 ipcMain.handle('session:close', () => { if (watched) clearInterval(watched.timer); watched = null; });
 
 // Self-test: STUDIO_SNAPSHOT=<dir> opens a session, captures each view to PNG, then quits.
+async function agentSnapshots(dir) {
+  const fs = require('fs');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const shot = async (name) => fs.writeFileSync(path.join(dir, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+  const js = (code) => win.webContents.executeJavaScript(code);
+  win.webContents.on('console-message', (_e, level, message, line, source) => { if (level >= 2) console.log(`[renderer] ${message} (${source}:${line})`); });
+  await wait(2500);
+  await js(`goView('agent')`); await wait(1200); await shot('a1-gate');
+  await js(`showAgentDoc('privacy')`); await wait(900); await shot('a2-privacy');
+  await js(`document.querySelector('.modal-back').remove(); document.querySelectorAll('.gate-boxes input').forEach(i => i.click())`); await wait(300); await shot('a3-gate-ticked');
+  await js(`document.querySelector('.gate-actions .primary').click()`); await wait(1500); await shot('a4-welcome');
+  const pick = process.env.STUDIO_SNAPSHOT_SESSION ?? '';
+  await js(`(() => { const s = S.sessions.find(x => x.file.includes(${JSON.stringify(pick)})) ?? S.sessions[0]; askAgentAbout(s.file); })()`); await wait(1500); await shot('a5-attached');
+  await js(`document.querySelector('.head-right .pill-btn').click()`); await wait(2500); await shot('a6-models');
+  await js(`document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  if (process.env.STUDIO_SNAPSHOT_SEND) {
+    await js(`agentSend(${JSON.stringify(process.env.STUDIO_SNAPSHOT_SEND)})`);
+    await wait(2500); await shot('a7-streaming');
+    for (let i = 0; i < 90 && await js('!!A.stream'); i++) await wait(1000);
+    await wait(800); await shot('a8-answer');
+    await js(`document.getElementById('thread').scrollTop = 0`); await wait(400); await shot('a8b-answer-top');
+  }
+  await js(`goView('about')`); await wait(2000); await js(`document.querySelector('.agent-data')?.scrollIntoView({ block: 'center' })`); await wait(600); await shot('a9-about');
+  app.quit();
+}
+
 async function snapshotMode(dir) {
   const fs = require('fs');
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -200,12 +252,13 @@ async function installerSnapshots(dir) {
 }
 
 app.whenReady().then(() => {
+  agent.init(app.getPath('userData'));
   if (MODE !== 'app') {
     createInstaller();
     if (process.env.STUDIO_SNAPSHOT) instWin.webContents.once('did-finish-load', () => installerSnapshots(process.env.STUDIO_SNAPSHOT));
     return;
   }
   createWindow();
-  if (process.env.STUDIO_SNAPSHOT) win.webContents.once('did-finish-load', () => snapshotMode(process.env.STUDIO_SNAPSHOT));
+  if (process.env.STUDIO_SNAPSHOT) win.webContents.once('did-finish-load', () => (process.env.STUDIO_SNAPSHOT_AGENT ? agentSnapshots : snapshotMode)(process.env.STUDIO_SNAPSHOT));
 });
 app.on('window-all-closed', () => app.quit());

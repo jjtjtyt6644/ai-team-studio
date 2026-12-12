@@ -25,6 +25,7 @@
     <nav class="tabs" id="tabs">
       <button data-view="start" id="tab-start">Get started<span class="upd-dot" id="startDot"></span></button>
       <button data-view="activity" class="active" id="tab-activity">Activity</button>
+      <button data-view="agent" id="tab-agent">Agent<span class="tab-new">New</span></button>
       <button data-view="tools" id="tab-tools">Tools</button>
       <button data-view="keys" id="tab-keys">Providers &amp; keys</button>
       <button data-view="calls" id="tab-calls">Call log</button>
@@ -93,6 +94,12 @@
       </div>
     </section>
 
+    <!-- Agent -->
+    <section class="view" id="view-agent">
+      <aside class="chat-rail" id="chatRail"></aside>
+      <div class="chat-main" id="chatMain"></div>
+    </section>
+
     <!-- Get started -->
     <section class="view" id="view-start"><div class="page start-page" id="startPage"></div></section>
 
@@ -127,5 +134,6 @@
 
   <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>
+  <script src="agent.js"></script>
 </body>
 </html>

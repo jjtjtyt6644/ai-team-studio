@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0 · 13 Dec 2026
+
+### Added
+- **Agent.** A chat assistant that uses your Claude Code sessions as context and your subagents as specialists.
+  - Attach sessions from the composer, or click **Ask the Agent** on any session.
+  - It runs on your ai-team providers and keys, with a model picker for each provider and a context size setting (Small, Medium, Large).
+  - It is read-only and kept to the attached projects' folders. It never reads key files and hides likely secrets before sending.
+  - Replies stream in, show which files it read, and fall back to the provider's backup model when the main one is busy or out of quota.
+  - Chats are saved only on your PC.
+- **Terms of Use and Privacy Policy** for the Agent. You agree to them once before first use. About → Agent data lets you read them again, delete all chats, or withdraw your agreement.
+- **MIT License.**
+
+### Fixed
+- **Smoother scrolling through long sessions.** Very long messages are clipped with a **Show all** button, and live updates no longer rebuild the history when nothing in it changed.
+- The **Also teach Claude** box on Get started now shows as ticked when it is on.
+
 ## 1.2.0 · 13 Dec 2026
 
 ### Added

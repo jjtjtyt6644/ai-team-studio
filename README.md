@@ -52,11 +52,17 @@ Your API keys are stored only in `%USERPROFILE%\ai-team-mcp\.env` on your PC, an
   - Conversations that Claude compacted or continued appear as one entry with numbered parts.
   - A zoomable swimlane gives each agent a row and colours tool calls by type. Drag or scroll sideways to move, Ctrl + scroll to zoom.
   - The step-by-step history shows each turn, reply and tool call with its input and result. Long sessions load the newest 250 steps first, and earlier ones on request.
+- **Agent:** a chat assistant that knows your Claude Code work.
+  - Attach up to 4 sessions, and it reads them as context. Or click **Ask the Agent** on any session in Activity.
+  - Talk to the general Assistant or to one of your own subagents, which then follows that subagent's instructions.
+  - It uses your ai-team providers and keys (Gemini, Groq, OpenRouter or Meta Muse). Pick any model they offer.
+  - It is **read-only**. It can read files, list folders and search inside the attached sessions' project folders. It can't edit files or run commands, never reads key files such as `.env`, and hides text that looks like a secret before sending.
+  - Chats are saved only on your PC. Before first use you agree to the [Terms of Use](docs/TERMS.md) and [Privacy Policy](docs/PRIVACY.md), which explain what is sent to which provider.
 - **Tools:** edit, add, duplicate, turn off and test-run your ai-team tools.
 - **Providers & keys:** API providers and their keys.
 - **Call log:** every request the ai-team server sent, with its result and timing.
 - **Subagent guide:** what subagents are, where their files live, and a creator that writes them.
-- **About:** version, changelog and updates.
+- **About:** version, changelog, updates, and your Agent data (delete chats, withdraw agreement).
 
 ## Updates and uninstalling
 
@@ -87,3 +93,7 @@ npm run dist        # build dist\AI-Team-Studio-Setup-<version>.exe
 ```
 
 See [CHANGELOG.md](CHANGELOG.md) for what changed in each version.
+
+## License
+
+[MIT](LICENSE) © 2026 jjtjtyt6644. AI answers in the Agent come from third-party providers under their own terms.
