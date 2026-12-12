@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+  <title>AI Team Studio</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> AI Team Studio</div>
+    <nav class="tabs" id="tabs">
+      <button data-view="activity" class="active">Activity</button>
+      <button data-view="tools">Tools</button>
+      <button data-view="keys">Providers &amp; keys</button>
+      <button data-view="calls">Call log</button>
+    </nav>
+    <div class="server" id="serverInfo"></div>
+  </header>
+
+  <div class="savebar hidden" id="saveBar">
+    <span>Unsaved tool changes</span>
+    <span class="errors" id="saveErrors"></span>
+    <button class="ghost" id="discardBtn">Discard</button>
+    <button class="primary" id="saveBtn">Save to tools.json</button>
+  </div>
+
+  <!-- Activity -->
+  <section class="view active" id="view-activity">
+    <aside class="sessions">
+      <div class="sessions-head">
+        <input id="sessionSearch" placeholder="Search sessions…" />
+        <button class="icon" id="refreshSessions" title="Refresh list">↻</button>
+      </div>
+      <div id="sessionList" class="session-list"></div>
+    </aside>
+    <div class="session-main" id="sessionMain">
+      <div class="empty">Pick a session on the left. Sessions updated in the last 2 minutes are marked <span class="live-dot"></span> live and update as Claude works.</div>
+    </div>
+  </section>
+
+  <!-- Tools -->
+  <section class="view" id="view-tools">
+    <aside class="tool-list-pane">
+      <div class="pane-head"><h3>Tools</h3><button class="small" id="addTool">+ New tool</button></div>
+      <div id="toolList"></div>
+      <p class="hint">Changes reach Claude in new sessions, or after reconnecting <code>ai-team</code> from the MCP menu.</p>
+    </aside>
+    <div class="tool-editor" id="toolEditor"></div>
+    <div class="tool-test" id="toolTest"></div>
+  </section>
+
+  <!-- Providers & keys -->
+  <section class="view" id="view-keys">
+    <div class="keys-wrap">
+      <div class="pane-head"><h3>Providers &amp; API keys</h3><button class="small" id="addProvider">+ New provider</button></div>
+      <p class="hint">Any OpenAI-compatible API works. Keys are written to the server's <code>.env</code> file on this computer and are only shown masked here.</p>
+      <div id="providerList"></div>
+    </div>
+  </section>
+
+  <!-- Call log -->
+  <section class="view" id="view-calls">
+    <div class="calls-wrap">
+      <div class="pane-head"><h3>ai-team calls</h3><span class="hint">From <code>logs/calls.jsonl</code>: every call the server made to a provider, newest first.</span></div>
+      <div id="callStats" class="chips"></div>
+      <table class="calls"><thead><tr><th>Time</th><th>Tool</th><th>Called via</th><th>Provider</th><th>Model</th><th>Result</th><th>Duration</th><th>Input</th></tr></thead><tbody id="callRows"></tbody></table>
+    </div>
+  </section>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

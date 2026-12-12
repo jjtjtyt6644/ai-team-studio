@@ -1,0 +1,19 @@
+{
+  "name": "ai-team-studio",
+  "version": "1.0.0",
+  "description": "Edit your ai-team MCP tools and watch how Claude uses tools and agents.",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "electron": "^33.4.11"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}
