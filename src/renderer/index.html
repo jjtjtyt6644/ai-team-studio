@@ -2,73 +2,126 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data:" />
   <title>AI Team Studio</title>
+  <meta name="claude:search" content="A desktop control room for an MCP server of AI tools. You edit tools, models, prompts and API keys, test-run tools, and watch Claude Code sessions live as a swimlane timeline of agents, subagents and tool calls. Black and white with a mint accent." />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="logo">◆</span> AI Team Studio</div>
+    <div class="brand">
+      <svg class="logo" id="logo" viewBox="0 0 64 64" aria-hidden="true">
+        <rect class="logo-tile" x="2" y="2" width="60" height="60" rx="16" />
+        <g class="logo-orbit">
+          <circle class="logo-ring" cx="32" cy="32" r="17" />
+          <line x1="32" y1="32" x2="32" y2="15" /><line x1="32" y1="32" x2="46.7" y2="40.5" /><line x1="32" y1="32" x2="17.3" y2="40.5" />
+          <circle class="logo-sat" cx="32" cy="15" r="5" /><circle class="logo-sat" cx="46.7" cy="40.5" r="5" /><circle class="logo-sat" cx="17.3" cy="40.5" r="5" />
+        </g>
+        <circle class="logo-hub" cx="32" cy="32" r="7.5" />
+      </svg>
+      <div class="brand-text"><b>AI Team Studio</b><span id="brandSub">Watching Claude work</span></div>
+    </div>
     <nav class="tabs" id="tabs">
-      <button data-view="activity" class="active">Activity</button>
-      <button data-view="tools">Tools</button>
-      <button data-view="keys">Providers &amp; keys</button>
-      <button data-view="calls">Call log</button>
+      <button data-view="activity" class="active" id="tab-activity">Activity</button>
+      <button data-view="tools" id="tab-tools">Tools</button>
+      <button data-view="keys" id="tab-keys">Providers &amp; keys</button>
+      <button data-view="calls" id="tab-calls">Call log</button>
+      <button data-view="guide" id="tab-guide">Subagent guide</button>
+      <button data-view="about" id="tab-about">About<span class="upd-dot" id="updDot"></span></button>
+      <span class="tab-ink" id="tabInk"></span>
     </nav>
     <div class="server" id="serverInfo"></div>
   </header>
 
-  <div class="savebar hidden" id="saveBar">
-    <span>Unsaved tool changes</span>
+  <div class="updatebar" id="updateBar">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+    <span id="updateText">A new version is available</span>
+    <button class="ghost small" id="updateNotes">What's new</button>
+    <button class="primary small" id="updateNow">Update and restart</button>
+    <button class="icon-btn" id="updateDismiss" aria-label="Hide"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div class="savebar" id="saveBar">
+    <span class="savebar-dot"></span>
+    <span><b>Unsaved changes</b> to your tools</span>
     <span class="errors" id="saveErrors"></span>
     <button class="ghost" id="discardBtn">Discard</button>
     <button class="primary" id="saveBtn">Save to tools.json</button>
   </div>
 
-  <!-- Activity -->
-  <section class="view active" id="view-activity">
-    <aside class="sessions">
-      <div class="sessions-head">
-        <input id="sessionSearch" placeholder="Search sessions…" />
-        <button class="icon" id="refreshSessions" title="Refresh list">↻</button>
+  <main id="views">
+    <!-- Activity -->
+    <section class="view active" id="view-activity">
+      <aside class="sessions">
+        <div class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="sessionSearch" placeholder="Search sessions" />
+          <button class="icon-btn" id="refreshSessions" title="Refresh list" aria-label="Refresh list"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg></button>
+        </div>
+        <div id="sessionList" class="session-list"></div>
+      </aside>
+      <div class="session-main" id="sessionMain">
+        <div class="welcome">
+          <svg viewBox="0 0 64 64" class="welcome-mark" aria-hidden="true"><use href="#logo" /></svg>
+          <h1>Pick a session to see how Claude worked</h1>
+          <p>Every prompt, reply, reasoning step, tool call and subagent appears on one timeline. Sessions with a green dot are live and update as Claude works.</p>
+        </div>
       </div>
-      <div id="sessionList" class="session-list"></div>
-    </aside>
-    <div class="session-main" id="sessionMain">
-      <div class="empty">Pick a session on the left. Sessions updated in the last 2 minutes are marked <span class="live-dot"></span> live and update as Claude works.</div>
-    </div>
-  </section>
+    </section>
 
-  <!-- Tools -->
-  <section class="view" id="view-tools">
-    <aside class="tool-list-pane">
-      <div class="pane-head"><h3>Tools</h3><button class="small" id="addTool">+ New tool</button></div>
-      <div id="toolList"></div>
-      <p class="hint">Changes reach Claude in new sessions, or after reconnecting <code>ai-team</code> from the MCP menu.</p>
-    </aside>
-    <div class="tool-editor" id="toolEditor"></div>
-    <div class="tool-test" id="toolTest"></div>
-  </section>
+    <!-- Tools -->
+    <section class="view" id="view-tools">
+      <aside class="tool-list-pane">
+        <div class="pane-head"><h2>Your tools</h2><button class="small" id="addTool">+ New tool</button></div>
+        <div id="toolList" class="tool-list"></div>
+        <p class="hint">Saved changes reach Claude in new sessions, or after reconnecting <code>ai-team</code> from the MCP menu.</p>
+      </aside>
+      <div class="tool-editor" id="toolEditor"></div>
+      <div class="tool-test" id="toolTest"></div>
+    </section>
 
-  <!-- Providers & keys -->
-  <section class="view" id="view-keys">
-    <div class="keys-wrap">
-      <div class="pane-head"><h3>Providers &amp; API keys</h3><button class="small" id="addProvider">+ New provider</button></div>
-      <p class="hint">Any OpenAI-compatible API works. Keys are written to the server's <code>.env</code> file on this computer and are only shown masked here.</p>
-      <div id="providerList"></div>
-    </div>
-  </section>
+    <!-- Providers & keys -->
+    <section class="view" id="view-keys">
+      <div class="page">
+        <div class="page-head">
+          <div><h1>Providers and keys</h1><p class="hint">Any OpenAI-compatible API works. Keys go into the server's <code>.env</code> file on this PC and are only ever shown masked.</p></div>
+          <button class="small" id="addProvider">+ New provider</button>
+        </div>
+        <div id="providerList" class="providers"></div>
+      </div>
+    </section>
 
-  <!-- Call log -->
-  <section class="view" id="view-calls">
-    <div class="calls-wrap">
-      <div class="pane-head"><h3>ai-team calls</h3><span class="hint">From <code>logs/calls.jsonl</code>: every call the server made to a provider, newest first.</span></div>
-      <div id="callStats" class="chips"></div>
-      <table class="calls"><thead><tr><th>Time</th><th>Tool</th><th>Called via</th><th>Provider</th><th>Model</th><th>Result</th><th>Duration</th><th>Input</th></tr></thead><tbody id="callRows"></tbody></table>
-    </div>
-  </section>
+    <!-- Call log -->
+    <section class="view" id="view-calls">
+      <div class="page">
+        <div class="page-head">
+          <div><h1 id="callsTitle">Calls to your AI tools</h1><p class="hint">Every request the ai-team server sent to a provider, newest first. Updates every few seconds.</p></div>
+        </div>
+        <div id="callStats" class="provider-stats"></div>
+        <div class="table-wrap">
+          <table class="calls"><thead><tr><th>When</th><th>Tool</th><th>Provider and model</th><th>Result</th><th>Duration</th><th>Input</th></tr></thead><tbody id="callRows"></tbody></table>
+        </div>
+      </div>
+    </section>
+    <!-- Subagent guide -->
+    <section class="view" id="view-guide">
+      <aside class="steps-pane">
+        <h2>Set up subagents</h2>
+        <p class="hint">Six short steps. Takes about five minutes.</p>
+        <ol class="steps" id="steps"></ol>
+        <div class="progress"><span id="stepProgress"></span></div>
+      </aside>
+      <div class="step-body" id="stepBody"></div>
+    </section>
 
-  <div class="toast hidden" id="toast"></div>
+    <!-- About -->
+    <section class="view" id="view-about">
+      <div class="page about" id="aboutPage"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
   <script src="app.js"></script>
 </body>
 </html>

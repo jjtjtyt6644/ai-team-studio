@@ -12,5 +12,13 @@ contextBridge.exposeInMainWorld('studio', {
   listSessions: () => ipcRenderer.invoke('sessions:list'),
   openSession: (file) => ipcRenderer.invoke('session:open', file),
   closeSession: () => ipcRenderer.invoke('session:close'),
+  listAgents: (projectDirs) => ipcRenderer.invoke('agents:list', projectDirs),
+  saveAgent: (a, opts) => ipcRenderer.invoke('agents:save', a, opts),
+  previewAgent: (a) => ipcRenderer.invoke('agents:preview', a),
+  pickFolder: () => ipcRenderer.invoke('agents:pickFolder'),
+  about: () => ipcRenderer.invoke('app:about'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  installUpdate: () => ipcRenderer.invoke('update:install'),
+  openUrl: (url) => ipcRenderer.invoke('open:url', url),
   onSessionUpdate: (cb) => ipcRenderer.on('session:update', (_e, snap) => cb(snap)),
 });
